@@ -2,7 +2,7 @@
 
 Mudanças notáveis do Hertz & Beats. O histórico anterior a este arquivo está no `git log` e nas seções do [README](README.md).
 
-## [Não lançado]
+## [0.1.1] — 2026-12-22 (pré-lançamento)
 
 ### Corrigido
 - **O `.exe` da 0.1.0 saiu sem 4 dos 8 beatmaps** (as 3 trilhas originais e o banco de provas): abrir Contratempo dava "Unhandled exception in script". O `hertz_build.spec` agora lê os beatmaps do `stages.json` e monta os `datas` com o `bundle_check` da engine (v0.6.0): o build falha se algum arquivo não existir; `tests/test_build_spec.py` executa o `.spec` com o PyInstaller trocado por dublês.

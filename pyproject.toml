@@ -1,6 +1,6 @@
 [project]
 name = "hertz-and-beats"
-version = "0.1.0"
+version = "0.1.1"
 description = "Bullet Hell Ritmico radial (Defesa de Perimetro) construido sobre a Ouroboros Engine: ameacas nascem na borda e tocam o nucleo exatamente na batida extraida por IA"
 requires-python = ">=3.11"
 dependencies = [
