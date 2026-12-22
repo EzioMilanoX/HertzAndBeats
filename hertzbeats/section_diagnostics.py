@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from typing import Dict, Optional, Sequence, Tuple
 
+import numpy as np
+
 
 def section_for_time(
     windows: Sequence[Tuple[str, float, float]], time_seconds: float
@@ -82,3 +84,31 @@ def format_section_report(counts: Dict[str, int]) -> str:
         return "nenhum miss por secao"
     detail = " ".join(f"{name}={count}" for name, count in counts.items() if count)
     return f"pior secao: {worst[0]} ({worst[1]} misses) | {detail}"
+
+
+def section_hit_stats(
+    hit_deltas: np.ndarray,
+    hit_times: np.ndarray,
+    filled_count: int,
+    start_seconds: float,
+    end_seconds: float,
+) -> Dict[str, float]:
+    """Erro por secao gravado: os acertos cuja NOTA estava agendada em
+    `[start_seconds, end_seconds)` (`GameState.hit_time_buffer`) e o erro
+    deles em ms -- `acertos`, `erro_medio_ms`, `erro_mediano_ms` (negativo =
+    cedo) e `dispersao_ms` (desvio-padrao). Sem acerto, so' `acertos: 0`.
+
+    Chamado uma vez por secao, no fim dela (nao por frame): a mascara
+    aloca, e tudo bem ali."""
+    times = hit_times[:filled_count]
+    mask = (times >= start_seconds) & (times < end_seconds)
+    count = int(np.count_nonzero(mask))
+    if count == 0:
+        return {"acertos": 0}
+    deltas_ms = hit_deltas[:filled_count][mask] * 1000.0
+    return {
+        "acertos": count,
+        "erro_medio_ms": round(float(np.mean(deltas_ms)), 1),
+        "erro_mediano_ms": round(float(np.median(deltas_ms)), 1),
+        "dispersao_ms": round(float(np.std(deltas_ms)), 1),
+    }

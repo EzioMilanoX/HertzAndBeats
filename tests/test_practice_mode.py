@@ -7,7 +7,7 @@ from ouroboros.interfaces.null.null_audio_engine import NullAudioEngine
 from ouroboros.interfaces.null.null_renderer import NullRenderer
 from ouroboros.rhythm.runtime.beatmap_loader import BeatmapLoader
 
-from hertzbeats.bootstrap.hertz_game_loop import FLOW_PLAYING, HUB_CATEGORIES, HertzGameLoop
+from hertzbeats.bootstrap.hertz_game_loop import FLOW_PLAYING, HertzGameLoop
 from hertzbeats.bootstrap.rhythm_composition_root import compose_world
 from hertzbeats.practice_thinning import thin_schedule_for_practice
 from hertzbeats.stages import StageDef
@@ -117,7 +117,7 @@ def _enter_preflight(loop, null_input) -> None:
     Play -> Carrossel -> Pre-Voo (unica musica cadastrada, sempre na
     posicao 0 de cada tela)."""
     _press(loop, null_input, "confirm")  # TITLE -> HUB
-    target = HUB_CATEGORIES.index("free_play")
+    target = loop.hub_categories().index("free_play")
     while loop.hub_cursor != target:
         _press(loop, null_input, "menu_down")
     _press(loop, null_input, "confirm")  # HUB -> CAROUSEL

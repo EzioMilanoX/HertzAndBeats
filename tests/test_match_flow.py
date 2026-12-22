@@ -60,6 +60,7 @@ def flow_game(tmp_path, null_input):
     def _make(
         stage_threat_lists, overrides_list=None, selectable_list=None, active_modifiers_list=None,
         b_side_list=None, tutorial_list=None, campaign_id_list=None, description_list=None,
+        synth_list=None, session_log=None,
     ):
         stages = []
         beatmap_path = None
@@ -79,7 +80,7 @@ def flow_game(tmp_path, null_input):
                     subtitle="",
                     track_path=str(tmp_path / f"stage{i}.wav"),
                     beatmap_path=str(beatmap_path),
-                    synth={"bpm": 120.0, "bars": 1},
+                    synth=synth_list[i] if synth_list else {"bpm": 120.0, "bars": 1},
                     beatmap_params={},
                     overrides=overrides,
                     selectable_mode=selectable,
@@ -104,6 +105,7 @@ def flow_game(tmp_path, null_input):
             player_progress_path=str(tmp_path / "player_progress.json"),
             player_stats_path=str(tmp_path / "player_lifetime_stats.json"),
             user_settings_path=str(tmp_path / "user_settings.json"),
+            session_log=session_log,
         )
         return loop, clock
 
@@ -123,9 +125,20 @@ def _goto_hub(loop, null_input) -> None:
     _press(loop, null_input, "confirm")  # TITLE -> HUB
 
 
+def _clear_defender(loop) -> None:
+    """Menu que cresce: marca a ULTIMA fase da primeira campanha como
+    vencida, o que mostra Ironman/Rogue-lite no HUB."""
+    if not loop.campaign_ids():
+        return  # sem campanha, nada fica escondido
+    last_stage_id = loop.campaign_entries_for(loop.campaign_ids()[0])[-1][1].stage_id
+    loop._player_progress = {
+        **loop._player_progress, last_stage_id: {"modifiers": frozenset(), "best_rank": "C"},
+    }
+
+
 def _goto_carousel(loop, null_input, category: str) -> None:
     _goto_hub(loop, null_input)
-    target = HUB_CATEGORIES.index(category)
+    target = loop.hub_categories().index(category)
     while loop.hub_cursor != target:
         _press(loop, null_input, "menu_down")
     _press(loop, null_input, "confirm")  # HUB -> CAROUSEL
@@ -140,7 +153,7 @@ def _goto_preflight(loop, null_input, category: str, position: int = 0) -> None:
 
 def _goto_vault(loop, null_input) -> None:
     _goto_hub(loop, null_input)
-    target = HUB_CATEGORIES.index("vault")
+    target = loop.hub_categories().index("vault")
     while loop.hub_cursor != target:
         _press(loop, null_input, "menu_down")
     _press(loop, null_input, "confirm")  # HUB -> VAULT
@@ -148,7 +161,7 @@ def _goto_vault(loop, null_input) -> None:
 
 def _goto_calibration(loop, null_input) -> None:
     _goto_hub(loop, null_input)
-    target = HUB_CATEGORIES.index("calibration")
+    target = loop.hub_categories().index("calibration")
     while loop.hub_cursor != target:
         _press(loop, null_input, "menu_down")
     _press(loop, null_input, "confirm")  # HUB -> CALIBRATION
@@ -205,13 +218,64 @@ def test_hub_navigation_wraps_through_all_categories(flow_game, null_input):
     loop, _ = flow_game([[_basic(3.0)]])
     _goto_hub(loop, null_input)
     assert loop.hub_cursor == 0
-    for i in range(1, len(HUB_CATEGORIES)):
+    visible = loop.hub_categories()
+    for i in range(1, len(visible)):
         _press(loop, null_input, "menu_down")
         assert loop.hub_cursor == i
     _press(loop, null_input, "menu_down")
     assert loop.hub_cursor == 0  # enrola
     _press(loop, null_input, "menu_up")
-    assert loop.hub_cursor == len(HUB_CATEGORIES) - 1
+    assert loop.hub_cursor == len(visible) - 1
+
+
+def test_first_opening_hides_the_endgame_modes(flow_game, null_input, monkeypatch):
+    """Menu que cresce: sem o Defensor vencido, Ironman e Rogue-lite nao
+    aparecem; a ordem do resto e' a de `HUB_CATEGORIES`."""
+    monkeypatch.delenv("HERTZ_PUBLIC_BUILD", raising=False)
+    loop, _ = flow_game([[_basic(3.0)], [_basic(3.0)]])
+    assert loop.hub_categories() == ("campaign", "free_play", "vault", "calibration", "download_music")
+
+
+def test_clearing_the_defender_shows_the_endgame_modes(flow_game, null_input, monkeypatch):
+    monkeypatch.delenv("HERTZ_PUBLIC_BUILD", raising=False)
+    loop, _ = flow_game([[_basic(3.0)], [_basic(3.0)]])
+    loop._player_progress = {"stage0": {"modifiers": frozenset(), "best_rank": "C"}}
+    assert "ironman" not in loop.hub_categories()  # so' a 1a fase nao basta
+    _clear_defender(loop)
+    assert loop.hub_categories() == HUB_CATEGORIES
+
+
+def test_public_build_hides_the_youtube_import(flow_game, null_input, monkeypatch):
+    """Versao publica (executavel): sem a Importacao Direta do YouTube."""
+    monkeypatch.setenv("HERTZ_PUBLIC_BUILD", "1")
+    loop, _ = flow_game([[_basic(3.0)]])
+    _clear_defender(loop)
+    assert "download_music" not in loop.hub_categories()
+    assert "ironman" in loop.hub_categories()
+
+
+def test_hub_cursor_never_points_past_a_shrunk_list(flow_game, null_input):
+    """Reset de Save (modo de dev) pode esconder categorias com o cursor
+    nelas: o proximo frame do HUB traz o cursor de volta pra lista."""
+    loop, _ = flow_game([[_basic(3.0)]])
+    _clear_defender(loop)
+    _goto_hub(loop, null_input)
+    while loop.hub_cursor != len(HUB_CATEGORIES) - 1:
+        _press(loop, null_input, "menu_down")
+    loop._player_progress = {}
+    _press(loop, null_input, "menu_down")
+    assert 0 <= loop.hub_cursor < len(loop.hub_categories())
+
+
+def test_renderer_draws_the_hub_list_it_receives(flow_game, null_input):
+    """O renderer recebe as categorias visiveis prontas (nao guarda uma
+    copia propria, que ja ficou para tras uma vez)."""
+    loop, _ = flow_game([[_basic(3.0)]])
+    seen = {}
+    loop._renderer.set_overlay = lambda mode, **kwargs: seen.update(kwargs)  # NullRenderer nao tem
+    _goto_hub(loop, null_input)
+    loop._sync_overlay()  # chamado no render, que o teste headless nao roda
+    assert seen["hub_categories"] == loop.hub_categories()
 
 
 def test_esc_in_hub_returns_to_title(flow_game, null_input):
@@ -1116,7 +1180,7 @@ def test_cycling_palette_in_vault_applies_to_the_next_stage_composed(flow_game, 
     _press(loop, null_input, "pause")  # volta ao HUB -- a escolha persiste
     assert loop.flow == FLOW_HUB
 
-    target = HUB_CATEGORIES.index("campaign")
+    target = loop.hub_categories().index("campaign")
     while loop.hub_cursor != target:
         _press(loop, null_input, "menu_up")
     _press(loop, null_input, "confirm")  # HUB -> CAROUSEL

@@ -119,6 +119,7 @@ class GameState:
         "bpm",
         "current_palette",
         "hit_delta_buffer",
+        "hit_time_buffer",
         "hit_delta_write_index",
         "hit_delta_filled_count",
         "bot_mode",
@@ -275,6 +276,11 @@ class GameState:
         como tint base -- FIXA desde a composicao, nunca mutada por
         nenhum sistema depois disso (mesmo criterio de `bpm`)."""
         self.hit_delta_buffer: np.ndarray = np.zeros(HIT_ERROR_BUFFER_CAPACITY, dtype=np.float64)
+        self.hit_time_buffer: np.ndarray = np.full(HIT_ERROR_BUFFER_CAPACITY, -1.0, dtype=np.float64)
+        """Erro por secao gravado: o instante AGENDADO da nota de cada acerto
+        (`target_hit_time_sec`, segundos no relogio da musica), no MESMO
+        indice de `hit_delta_buffer` -- e' o que diz a que secao o acerto
+        pertence. `-1` = acerto sem instante conhecido."""
         self.hit_delta_write_index: int = 0
         self.hit_delta_filled_count: int = 0
         """Acessibilidade -- Hit-Error Meter/Histograma: RingBuffer de
@@ -347,13 +353,16 @@ class GameState:
         `max()`, nao soma."""
         self.core_pulse_seconds_left = max(self.core_pulse_seconds_left, float(seconds))
 
-    def record_hit_delta(self, delta_seconds: float) -> None:
+    def record_hit_delta(self, delta_seconds: float, note_time_seconds: float = -1.0) -> None:
         """Acessibilidade -- Hit-Error Meter/Histograma de Resultados:
         grava o delta ASSINADO (negativo=cedo, positivo=tarde) de UM
         PERFECT/GOOD no RingBuffer -- chamado por `JudgmentSystem`/
         `LaneJudgmentSystem`/`ScratchJudgmentSystem` no exato instante em
-        que o julgamento e decidido, nunca recalculado depois."""
+        que o julgamento e decidido, nunca recalculado depois.
+        `note_time_seconds`: o instante agendado da nota (vai pra
+        `hit_time_buffer`, o Erro por Secao gravado)."""
         self.hit_delta_buffer[self.hit_delta_write_index] = float(delta_seconds)
+        self.hit_time_buffer[self.hit_delta_write_index] = float(note_time_seconds)
         self.hit_delta_write_index = (self.hit_delta_write_index + 1) % HIT_ERROR_BUFFER_CAPACITY
         self.hit_delta_filled_count = min(self.hit_delta_filled_count + 1, HIT_ERROR_BUFFER_CAPACITY)
 

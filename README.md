@@ -529,7 +529,7 @@ Pedido do usuário atuando como Build/DevOps Engineer, com o jogo Feature Comple
 
 ### Build verificado de ponta a ponta (`tools/build_exe.ps1`)
 
-O esqueleto acima virou um `.exe` de verdade, gerado e RODADO até ficar estável (não só "o build terminou sem erro") — ver **[`INSTALL.md`](INSTALL.md)** pras instruções completas. `tools/build_engine_wheel.ps1` constrói um `.whl` não-editável da engine (o MESMO problema do install editável documentado acima em `get_resource_path`, resolvido pro lado do BUILD também: sem isso, o PyInstaller poderia embutir o caminho absoluto desta máquina no executável) e `tools/build_exe.ps1` orquestra tudo — wheel, venv de build descartável, `requirements-frozen.txt`, e o `pyinstaller hertz_build.spec --clean` final — num único comando.
+O esqueleto acima virou um `.exe` de verdade, gerado e RODADO até ficar estável (não só "o build terminou sem erro") — ver **[`INSTALL.md`](INSTALL.md)** pras instruções completas. O build instala a engine pela tag de `requirements-engine.txt` (não editável: o PyInstaller nunca vê o caminho desta máquina) e `tools/build_exe.ps1` orquestra tudo — venv de build descartável, `requirements-frozen.txt`, a engine pela tag e o `pyinstaller hertz_build.spec --clean` final — num único comando. (Até 2026-12 era um wheel gerado da pasta irmã, `tools/build_engine_wheel.ps1`, removido.)
 
 **3 bugs reais, encontrados só rodando o build até o fim** (nenhum teste headless os pegava, porque nenhum exercitava o bundle real do PyInstaller):
 

@@ -28,7 +28,9 @@ from hertzbeats.audio.demo_track_synth import (
     ensure_track,
 )
 from hertzbeats.rate_scaling import scaled_synth_spec
-from hertzbeats.section_diagnostics import accumulate_section_misses, worst_section
+from hertzbeats.section_diagnostics import accumulate_section_misses, section_hit_stats, worst_section
+from hertzbeats.build_flags import is_public_build
+from hertzbeats.latency_suggestion import suggest_latency
 from hertzbeats.audio.sfx_synth import SFX_ANNOUNCER_COMBO, SFX_ANNOUNCER_RANK, SFX_BOMB, SFX_UNLOCK_ALL
 from hertzbeats.bootstrap.rhythm_composition_root import (
     ComposedGame,
@@ -102,11 +104,18 @@ por completo (ver `_advance_hub`); "download_music" leva a
 substituindo o antigo Ctrl+V escondido dentro do Carrossel, fragil pra
 navegacao).
 
-CUIDADO: `HBPygameRenderer` mantem sua PROPRIA copia desta tupla
-(`_HUB_CATEGORIES` em `hb_pygame_renderer.py`, o adapter nunca importa
-o bootstrap) -- ja houve um bug real de uma categoria existir aqui e
-nao ser desenhada por esquecer de atualizar as duas. Adicionar uma
-categoria nova exige mudar AMBAS."""
+Menu que cresce: o HUB mostra so' `HertzGameLoop.hub_categories()`, um
+subconjunto desta tupla na MESMA ordem -- os modos de fim de jogo
+(`HUB_ENDGAME_CATEGORIES`) aparecem ao vencer o Defensor, e a Importacao
+Direta some na versao publica (`build_flags.is_public_build`).
+`hub_cursor` e' um indice NESSA lista visivel, e o renderer a recebe
+pronta em `set_overlay(hub_categories=...)` -- nao ha mais uma copia da
+tupla no adapter (ja causou bug: uma categoria nova nao era desenhada)."""
+
+HUB_ENDGAME_CATEGORIES = ("ironman", "roguelite")
+"""Escondidas do HUB ate o jogador vencer a primeira campanha (o
+Defensor): quem abre o jogo pela primeira vez ve so' o caminho de quem
+comeca. O codigo e os testes delas continuam iguais."""
 
 _DOWNLOAD_STAGE_WAITING = "waiting"
 _DOWNLOAD_STAGE_FETCHING_PREVIEW = "fetching_preview"
@@ -389,6 +398,7 @@ class HertzGameLoop(GameLoop):
         clipboard_reader: Callable[[], str] = read_system_clipboard,
         preview_fetcher: Callable[..., Dict] = fetch_youtube_preview,
         song_downloader: Callable[..., Tuple[str, Tuple[StageDef, ...]]] = download_and_analyze_youtube_song,
+        session_log=None,
     ) -> None:
         """Compoe a fase 0 imediatamente (sem tocar musica) para que a
         Tela de Titulo ja tenha uma arena renderizavel ao fundo.
@@ -479,10 +489,19 @@ class HertzGameLoop(GameLoop):
         self._last_miss_count_for_sections = 0
         self._section_windows: tuple = ()
         self._section_miss_counts: dict = {}
+        # Erro por Secao gravado: um `ouroboros.bootstrap.session_log.SessionLog`
+        # (ou `None` = nao grava, o padrao dos testes). Uma linha "secao" no
+        # fim de cada secao da musica e uma "fase_fim" no fim da fase.
+        self._session_log = session_log
+        self._stage_log_open = False
+        self._log_section_cursor = 0
+        self._log_miss_base = 0
+        self._log_misfire_base = 0
         self._duck_timer_seconds = 0.0
         self._last_announcer_combo_tier = 0  # Announcer: baseline do cruzamento de ANNOUNCER_COMBO_THRESHOLD
         self._results_rank = "-"  # Meta-Jogo -- Rank: calculado ao entrar em FLOW_RESULTS
         self._results_histogram = ()  # Acessibilidade -- Histograma: idem, calculado 1x em FLOW_RESULTS
+        self._results_latency_suggestion: Optional[float] = None  # latencia NOVA proposta (s), idem
         self._player_progress_path = player_progress_path
         self._player_progress = load_progress(player_progress_path)  # lido 1x, atualizado in-memory
         self._player_stats_path = player_stats_path
@@ -558,8 +577,32 @@ class HertzGameLoop(GameLoop):
 
     @property
     def hub_cursor(self) -> int:
-        """Categoria em foco no HUB principal (indice em `HUB_CATEGORIES`)."""
+        """Categoria em foco no HUB principal (indice em `hub_categories()`)."""
         return self._hub_cursor
+
+    def defender_cleared(self) -> bool:
+        """A primeira campanha (o Defensor, `campaign_ids()[0]`) foi
+        vencida: a ULTIMA fase dela esta no progresso salvo. Unlock All
+        (F9 no modo de desenvolvedor) conta como vencida, e um jogo sem
+        campanha nenhuma nao tem o que vencer (nada fica escondido)."""
+        if self._debug_unlock_all:
+            return True
+        ids = self.campaign_ids()
+        if not ids:
+            return True
+        entries = self.campaign_entries_for(ids[0])
+        return bool(entries) and entries[-1][1].stage_id in self._player_progress
+
+    def hub_categories(self) -> Tuple[str, ...]:
+        """As categorias VISIVEIS do HUB agora, na ordem de
+        `HUB_CATEGORIES` (ver "Menu que cresce" la)."""
+        endgame = self.defender_cleared()
+        public = is_public_build()
+        return tuple(
+            category for category in HUB_CATEGORIES
+            if (endgame or category not in HUB_ENDGAME_CATEGORIES)
+            and not (public and category == "download_music")
+        )
 
     @property
     def carousel_category(self) -> Optional[str]:
@@ -912,6 +955,7 @@ class HertzGameLoop(GameLoop):
 
     def _start_stage(self, stage_index: int) -> None:
         """Recompoe a fase e inicia a musica do zero -> PLAYING."""
+        self._finish_stage_log("abandonada", complete=False)  # retry no meio da fase
         self._compose_stage(stage_index)
         # Developer Tools -- Auto-Play: `GameState` acabou de ser
         # recriado do zero por `_compose_stage` -- copia o TOGGLE de
@@ -981,6 +1025,7 @@ class HertzGameLoop(GameLoop):
         )
         self._section_miss_counts = {name: 0 for name, _s, _e in self._section_windows}
         self._last_miss_count_for_sections = 0
+        self._open_stage_log(stage)
         self._duck_timer_seconds = 0.0
         self._last_announcer_combo_tier = 0
         if hasattr(self._renderer, "reset_ghost_trail"):
@@ -1123,6 +1168,7 @@ class HertzGameLoop(GameLoop):
             self._flow = FLOW_HUB
 
     def _stop_music(self) -> None:
+        self._finish_stage_log("abandonada", complete=False)  # sair pro menu no meio da fase
         stage = self._stages[self._loaded_stage]
         if stage.track_path:
             self._audio_engine.stop_track(stage.stage_id)
@@ -1291,13 +1337,17 @@ class HertzGameLoop(GameLoop):
 
     def _advance_hub(self) -> None:
         inp = self._input_provider
+        categories = self.hub_categories()
+        # A lista pode ter encolhido (Reset de Save no modo de dev): o
+        # cursor nunca aponta pra fora dela.
+        self._hub_cursor %= len(categories)
         if inp.is_action_pressed("menu_down"):
-            self._hub_cursor = (self._hub_cursor + 1) % len(HUB_CATEGORIES)
+            self._hub_cursor = (self._hub_cursor + 1) % len(categories)
         if inp.is_action_pressed("menu_up"):
-            self._hub_cursor = (self._hub_cursor - 1) % len(HUB_CATEGORIES)
+            self._hub_cursor = (self._hub_cursor - 1) % len(categories)
 
         if inp.is_action_pressed("confirm") or inp.is_action_pressed("fire"):
-            category = HUB_CATEGORIES[self._hub_cursor]
+            category = categories[self._hub_cursor]
             if category == "campaign":
                 # entra na PRIMEIRA campanha (ordem de `stages.json`) --
                 # de dentro do Carrossel, TAB/Q-E ja alcancam as demais
@@ -1965,10 +2015,12 @@ class HertzGameLoop(GameLoop):
         self._session_playtime_seconds += delta_time
 
         self._world.step(delta_time)
+        self._log_due_sections()
 
         state = self._composed.game_state
         self._advance_flow_state(state)
         if state.health <= 0:
+            self._finish_stage_log("game_over", complete=False)
             self._accumulate_lifetime_stats()
             # Rogue-lite Endgame: uma derrota encerra a corrida inteira
             # (Perks acumulados/nivel se perdem) -- mesma disciplina
@@ -1998,6 +2050,8 @@ class HertzGameLoop(GameLoop):
                 self._results_histogram = compute_hit_error_histogram(
                     state.hit_delta_buffer, state.hit_delta_filled_count
                 )
+                self._propose_latency_from_match(state)
+                self._finish_stage_log("concluida", complete=True)
                 self._save_stage_medal()
                 self._accumulate_lifetime_stats()
                 # Meta-Jogo -- Announcer: stinger triunfante SO nos 2
@@ -2115,6 +2169,145 @@ class HertzGameLoop(GameLoop):
             self._ironman_active = False
             self._flow = FLOW_HUB
 
+    # -- Erro por Secao gravado (SessionLog) -------------------------------
+
+    def _open_stage_log(self, stage: StageDef) -> None:
+        """Comeco da fase: linha "fase_inicio" e as bases dos contadores.
+        No Treino por Secao, as secoes que a musica pula nao sao gravadas."""
+        self._stage_log_open = self._session_log is not None
+        if not self._stage_log_open:
+            return
+        state = self._composed.game_state
+        self._log_miss_base = state.miss_count
+        self._log_misfire_base = state.misfire_count
+        start_offset = self._stage_config.practice_section_start_seconds
+        self._log_section_cursor = 0
+        while (
+            self._log_section_cursor < len(self._section_windows)
+            and self._section_windows[self._log_section_cursor][2] <= start_offset
+        ):
+            self._log_section_cursor += 1
+        self._session_log.event(
+            "fase_inicio",
+            fase=stage.stage_id,
+            modo=self._stage_config.game_mode,
+            taxa=self._stage_config.playback_rate,
+            treino=bool(self._stage_config.practice_mode),
+            secao_treino=self._stage_config.practice_section,
+            modificadores=list(self._stage_config.active_modifiers),
+        )
+
+    def _log_due_sections(self, final_now: Optional[float] = None) -> None:
+        """Grava cada secao que ja terminou. Por frame, espera a janela de
+        MISS passar do fim da secao (o acerto da ultima nota ainda pode vir).
+        Com `final_now`, fecha tudo que comecou antes dele (a ultima,
+        cortada, sai com `parcial: true`). Por frame so' le floats."""
+        if not self._stage_log_open:
+            return
+        windows = self._section_windows
+        if final_now is None:
+            now = self._audio_clock.now_seconds()
+            grace = self._stage_config.miss_window_seconds
+        while self._log_section_cursor < len(windows):
+            name, start, end = windows[self._log_section_cursor]
+            if final_now is None:
+                if now < end + grace:
+                    return
+                partial = False
+            else:
+                if start >= final_now:
+                    return
+                partial = final_now < end
+            self._log_section(name, start, end, partial)
+            self._log_section_cursor += 1
+
+    def _log_section(self, name: str, start: float, end: float, partial: bool) -> None:
+        state = self._composed.game_state
+        stats = section_hit_stats(
+            state.hit_delta_buffer, state.hit_time_buffer, state.hit_delta_filled_count, start, end
+        )
+        self._session_log.event(
+            "secao",
+            fase=self._stages[self._loaded_stage].stage_id,
+            secao=name,
+            inicio=round(start, 2),
+            fim=round(end, 2),
+            misses=state.miss_count - self._log_miss_base,
+            emperramentos=state.misfire_count - self._log_misfire_base,
+            parcial=partial,
+            **stats,
+        )
+        self._log_miss_base = state.miss_count
+        self._log_misfire_base = state.misfire_count
+
+    def _finish_stage_log(self, outcome: str, complete: bool) -> None:
+        """Fim da fase (concluida, game over ou abandonada): grava as secoes
+        que faltam e uma "fase_fim" com o placar -- `critical`, grava na
+        hora (um travamento logo depois nao perde a partida)."""
+        if not self._stage_log_open:
+            return
+        self._log_due_sections(final_now=float("inf") if complete else self._audio_clock.now_seconds())
+        self._stage_log_open = False
+        state = self._composed.game_state
+        overall = section_hit_stats(
+            state.hit_delta_buffer, state.hit_time_buffer, state.hit_delta_filled_count,
+            float("-inf"), float("inf"),
+        )
+        self._session_log.critical(
+            "fase_fim",
+            fase=self._stages[self._loaded_stage].stage_id,
+            resultado=outcome,
+            rank=(self._results_rank if outcome == "concluida" else None),
+            pontos=state.score,
+            perfect=state.perfect_count,
+            good=state.good_count,
+            miss=state.miss_count,
+            emperramentos=state.misfire_count,
+            **overall,
+        )
+
+    def close_session_log(self) -> None:
+        """Ao sair do jogo: fecha a fase em andamento (se houver) e grava
+        "sessao_fim". Nunca levanta (`SessionLog` engole erro de disco)."""
+        if self._session_log is None:
+            return
+        if self._composed is not None:
+            self._finish_stage_log("abandonada", complete=False)
+        self._session_log.close()
+
+    @property
+    def results_latency_suggestion(self) -> Optional[float]:
+        """A partida sugere a latencia: a latencia NOVA proposta na tela de
+        resultados (segundos), ou `None`."""
+        return self._results_latency_suggestion
+
+    def _propose_latency_from_match(self, state) -> None:
+        """Calculado 1x na transicao para os resultados, sobre o MESMO
+        RingBuffer do Hit-Error Meter (`latency_suggestion.suggest_latency`).
+        So' propoe; quem aplica e' o jogador, com `accept_latency` (L)."""
+        current = self._audio_clock.get_output_latency_seconds()
+        proposed = suggest_latency(
+            state.hit_delta_buffer, state.hit_delta_filled_count, current, _LATENCY_MAX_SECONDS
+        )
+        self._results_latency_suggestion = proposed
+        if hasattr(self._renderer, "set_latency_suggestion"):
+            delta_ms = None if proposed is None else int(round((proposed - current) * 1000))
+            self._renderer.set_latency_suggestion(delta_ms)
+
+    def _accept_latency_suggestion(self) -> None:
+        """L na tela de resultados: aplica a latencia proposta e grava na
+        hora (mesmo destino da Calibracao)."""
+        new_latency = self._results_latency_suggestion
+        if new_latency is None:
+            return
+        self._audio_clock.calibrate_latency(new_latency)
+        save_user_latency(new_latency, path=self._user_settings_path)
+        self._results_latency_suggestion = None
+        if hasattr(self._renderer, "set_latency_suggestion"):
+            self._renderer.set_latency_suggestion(None)
+        self._notice_key = f"latency_{int(round(new_latency * 100))}"
+        self._notice_timer = _NOTICE_SECONDS
+
     def _advance_results(self) -> None:
         """Ironman: "confirm" avanca pra PROXIMA fase da fila
         (`_start_ironman_next_stage`, carregando a vida com que esta
@@ -2124,6 +2317,8 @@ class HertzGameLoop(GameLoop):
         util pra tentar de novo uma unica fase sem perder o progresso
         das anteriores."""
         inp = self._input_provider
+        if inp.is_action_pressed("accept_latency"):
+            self._accept_latency_suggestion()
         if inp.is_action_pressed("confirm"):
             if self._ironman_active:
                 self._ironman_carried_health = self._composed.game_state.health
@@ -2227,6 +2422,7 @@ class HertzGameLoop(GameLoop):
                 rank=(self._results_rank if self._flow == FLOW_RESULTS else None),
                 hit_error_histogram=(self._results_histogram if self._flow == FLOW_RESULTS else None),
                 hub_cursor=self._hub_cursor,
+                hub_categories=(self.hub_categories() if self._flow == FLOW_HUB else ()),
                 carousel_category=self._carousel_category,
                 carousel_stage_index=carousel_stage_index,
                 carousel_position=carousel_position,
@@ -2478,6 +2674,40 @@ class HertzGameLoop(GameLoop):
         half_arc = math.radians(self._stage_config.phalanx_shield_arc_degrees) / 2.0
         self._renderer.set_phalanx_state(True, aim_angle, half_arc)
 
+    def _sync_aim_cone(self) -> None:
+        """Mostrar o cone e o emperramento (Defensor): publica a mira, a
+        metade do cone (`aim_tolerance_degrees` da fase -- o julgamento
+        aceita `|angulo| <= tolerancia`, entao e' a metade) e quanto falta
+        do emperramento (`player_state.gun_jam_sec` / `misfire_jam_seconds`).
+        Desliga fora de `FLOW_PLAYING`/Defensor e no Modo Falange (que ja
+        desenha o proprio arco). So' le floats -- nada alocado por frame."""
+        if not hasattr(self._renderer, "set_aim_cone"):
+            return
+        config = self._stage_config
+        if (
+            self._composed is None or self._flow != FLOW_PLAYING or config.game_mode != "defender"
+            or self._composed.game_state.phalanx_mode
+        ):
+            self._renderer.set_aim_cone(False, 0.0, 0.0, 0.0, 0.0, 0.0)
+            return
+        composed = self._composed
+        transform_pool = composed.memory_manager.get_pool("transform")
+        transform_view = transform_pool.active_view()
+        row = transform_pool.dense_row_of(composed.crosshair_entity_index)
+        player_pool = composed.memory_manager.get_pool("player_state")
+        player_row = player_pool.dense_row_of(composed.player_entity_index)
+        player_view = player_pool.active_view()
+        jam_total = config.misfire_jam_seconds
+        jam_fraction = float(player_view["gun_jam_sec"][player_row]) / jam_total if jam_total > 0.0 else 0.0
+        self._renderer.set_aim_cone(
+            True,
+            float(player_view["aim_angle_rad"][player_row]),
+            math.radians(config.aim_tolerance_degrees),
+            jam_fraction,
+            float(transform_view["position_x"][row]),
+            float(transform_view["position_y"][row]),
+        )
+
     def _sync_ghost_trail(self) -> None:
         """Juice Visual -- Ghost Trails: grava a posicao ATUAL da mira no
         RingBuffer do renderer, so durante `FLOW_PLAYING` no Defensor
@@ -2650,6 +2880,7 @@ class HertzGameLoop(GameLoop):
             self._sync_bot_mode_indicator()
             self._sync_dev_mode_indicator()
             self._sync_phalanx_mode()
+            self._sync_aim_cone()
             self._sync_ghost_trail()
             self._sync_corruption_glitch()
             self._sync_reactive_background()

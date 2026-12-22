@@ -3,13 +3,22 @@ from __future__ import annotations
 
 import argparse
 
+from ouroboros.bootstrap.bundle_check import BUNDLE_FLAG, check_bundle_if_asked
+
 from hertzbeats.bootstrap.rhythm_composition_root import RhythmCompositionRoot
 from hertzbeats.config import HertzConfig
+from utils.path_resolver import get_resource_path
 
 DEFAULT_CONFIG_PATH = "data/config/hertz_beats.config.json"
 
 
 def main(argv=None) -> int:
+    # Conferir o pacote: `HertzAndBeats.exe --conferir-pacote` confere cada
+    # arquivo do `bundle_manifest.json` (gravado pelo `hertz_build.spec`)
+    # dentro do pacote e sai com 0 (completo) ou 1 (falta algo), antes de
+    # abrir janela ou audio. Sem a flag, nao faz nada. Rodando do
+    # codigo-fonte nao ha manifesto: a resposta e' 1.
+    check_bundle_if_asked(get_resource_path("."), argv)
     parser = argparse.ArgumentParser(
         prog="hertz-beats",
         description="Hertz & Beats: Bullet Hell Ritmico radial sobre a Ouroboros Engine.",
@@ -55,6 +64,11 @@ def main(argv=None) -> int:
         default=None,
         help="Idioma da interface (pt_BR, en). Tambem pela variavel HERTZ_LOCALE.",
     )
+    parser.add_argument(
+        BUNDLE_FLAG,
+        action="store_true",
+        help="Confere se o executavel leva todos os arquivos do jogo e sai (0 = completo, 1 = falta algo).",
+    )
     args = parser.parse_args(argv)
 
     config = HertzConfig.from_json(args.config)
@@ -83,6 +97,9 @@ def main(argv=None) -> int:
     try:
         game_loop.run()  # Tela de Titulo -> HUB -> Carrossel -> Pre-Voo -> jogo; ESC na Tela de Titulo encerra
     finally:
+        # Erro por Secao gravado: fecha a fase em andamento e grava
+        # "sessao_fim" (`%APPDATA%/HertzAndBeats/sessao.jsonl`).
+        game_loop.close_session_log()
         from hertzbeats.user_settings import save_user_latency
 
         save_user_latency(audio_engine.get_clock().get_output_latency_seconds())

@@ -125,18 +125,6 @@ def test_real_saves_survive_a_crash_mid_write(save_call, tmp_path, monkeypatch):
 # ------------------------------------------- constantes duplicadas de proposito
 
 
-def test_hub_categories_copies_stay_in_sync():
-    """`HBPygameRenderer` mantem uma copia da tupla de categorias do HUB
-    (o adapter nao importa o bootstrap -- seria o sentido inverso de
-    dependencia). O proprio docstring da copia registra que ela JA ficou
-    pra tras uma vez, desenhando o HUB errado. Duplicar segue sendo a
-    decisao de arquitetura certa; o que faltava era o guarda."""
-    from hertzbeats.adapters.hb_pygame_renderer import _HUB_CATEGORIES
-    from hertzbeats.bootstrap.hertz_game_loop import HUB_CATEGORIES
-
-    assert _HUB_CATEGORIES == HUB_CATEGORIES
-
-
 def test_preflight_special_row_copies_stay_in_sync():
     """Mesma familia: os 3 literais das linhas especiais do Pre-Voo (as 2
     de multipla escolha e o botao de Acao), que o renderer desenha sem

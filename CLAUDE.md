@@ -22,6 +22,10 @@ Ferramentas (`tools/`, rodar da raiz):
 | `generate_stage_assets.py` | re-sintetiza faixas, roda a IA (librosa) ou compila o chart autoral, carimba `track_fingerprint`; `--apenas-autorais` |
 | `check_beat_alignment.py` | audita se os charts curados caem na batida |
 | `make_beatmap.py` | IA da engine sobre qualquer música (JSON direto) |
+| `ouvir_chart.py` | `.wav` da música com um clique em cada nota (`--fase`, `--secao`) |
+| `batucar_chart.py` | batucar no ESPAÇO sobre a música → linhas comentadas no `.hbm` |
+
+Executável: `tools/build_exe.ps1` (o último passo roda `HertzAndBeats.exe --conferir-pacote`). O `.spec` lê os beatmaps do `stages.json` (fase nova entra sozinha) e grava o `bundle_manifest.json` (`ouroboros.bootstrap.bundle_check`). Registro de sessão (erro por seção): `%APPDATA%/HertzAndBeats/sessao.jsonl`. O executável é a versão pública, sem a Importação Direta do YouTube (`hertzbeats/build_flags.py`).
 
 ## Regras que os testes cobram (e por quê)
 

@@ -2,6 +2,24 @@
 
 Mudanças notáveis do Hertz & Beats. O histórico anterior a este arquivo está no `git log` e nas seções do [README](README.md).
 
+## [Não lançado]
+
+### Corrigido
+- **O `.exe` da 0.1.0 saiu sem 4 dos 8 beatmaps** (as 3 trilhas originais e o banco de provas): abrir Contratempo dava "Unhandled exception in script". O `hertz_build.spec` agora lê os beatmaps do `stages.json` e monta os `datas` com o `bundle_check` da engine (v0.6.0): o build falha se algum arquivo não existir; `tests/test_build_spec.py` executa o `.spec` com o PyInstaller trocado por dublês.
+
+### Mudado
+- **Versão pública sem a Importação Direta do YouTube** (`hertzbeats/build_flags.py`: o executável é sempre público; `HERTZ_PUBLIC_BUILD=1` simula do código-fonte). O pacote não leva mais `bin/` (ffmpeg) nem `tkinter`, e exclui `yt_dlp`.
+- **Menu que cresce**: Ironman e Rogue-lite só aparecem no HUB depois de vencer o Defensor (F9 no modo de dev mostra tudo). O renderer recebe a lista visível pronta: acabou a cópia `_HUB_CATEGORIES`.
+
+### Adicionado
+- **Conferir o executável sozinho**: `HertzAndBeats.exe --conferir-pacote` confere cada arquivo do `bundle_manifest.json` (gravado pelo `.spec`) e sai com 0 ou 1; o `tools/build_exe.ps1` roda isso como passo 5 e falha se der 1.
+- **Erro por seção gravado**: `SessionLog` da engine em `%APPDATA%/HertzAndBeats/sessao.jsonl`, com uma linha por seção da música (acertos, erro médio e mediano, dispersão, misses, emperramentos) e uma no fim da fase. O buffer do Hit-Error Meter ganhou o instante de cada nota acertada (`GameState.hit_time_buffer`).
+- **A partida sugere a latência**: no fim da fase, com 30+ acertos, mediana do erro acima de 12 ms e pouca dispersão, a tela de resultados propõe o ajuste (até 80 ms); **L** aplica e grava. Nunca ajusta sozinho.
+- **Cone de mira e emperramento visíveis** no Defensor: setor da tolerância de mira saindo do núcleo e arco de recarga na mira enquanto a arma está emperrada.
+- `tools/ouvir_chart.py`: grava a música com um clique em cada nota (agudo = comum, grave = pesada), por fase ou por seção.
+- `tools/batucar_chart.py`: toca a música, grava os toques no ESPAÇO, encaixa na grade descontando a latência e acrescenta as linhas comentadas ao `.hbm`.
+- `docs/auditoria-modificadores.md` (tabela dos modificadores e modos) e `docs/itch/rascunho-pagina.md` (rascunho local, não publicado).
+
 ## [0.1.0] — 2026-11-25 (pré-lançamento)
 
 Primeira release, com o `.exe` (pasta `HertzAndBeats/` num `.zip`). Os charts das 3 trilhas originais foram revisados à mão, mas ainda não ajustados jogando.

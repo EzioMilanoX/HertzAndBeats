@@ -19,6 +19,7 @@
   "toggle_practice": "KEY_T",
   "latency_up": "KEY_=",
   "latency_down": "KEY_-",
+  "accept_latency": "KEY_L",
   "cycle_view_next": ["KEY_TAB", "KEY_E"],
   "cycle_view_prev": "KEY_Q",
   "toggle_bot_mode": "KEY_F12",

@@ -1,0 +1,6 @@
+# A OuroborosEngine (repo irmao, nao esta no PyPI), fixada por tag -- o mesmo jeito dos outros
+# jogos. Usado pelo build do executavel (tools/build_exe.ps1, com --no-deps: ver
+# requirements-frozen.txt). Em desenvolvimento, `pip install -e ../OuroborosEngine`.
+# Subir a engine = trocar a tag aqui E no pyproject.toml (e conferir com
+# tools/testar_jogos.ps1 da engine).
+ouroboros-engine @ git+https://github.com/EzioMilanoX/OuroborosEngine.git@v0.6.1

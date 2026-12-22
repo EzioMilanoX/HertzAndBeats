@@ -12,17 +12,17 @@ from hertzbeats.bootstrap.hertz_game_loop import (
     FLOW_PLAYING,
     FLOW_ROGUELITE_MAP,
     FLOW_ROGUELITE_REWARD,
-    HUB_CATEGORIES,
 )
 from hertzbeats.rogue_lite import PERK_PERFECT_WINDOW_MULTIPLIER, PERK_VAMPIRISM_THRESHOLD, ROGUE_PERK_CATALOG
 from hertzbeats.stages import StageDef
 
-from tests.test_match_flow import DT, _basic, _goto_hub, _press, flow_game  # noqa: F401
+from tests.test_match_flow import DT, _basic, _clear_defender, _goto_hub, _press, flow_game  # noqa: F401
 
 
 def _goto_roguelite(loop, null_input) -> None:
+    _clear_defender(loop)  # Menu que cresce: Rogue-lite so' aparece depois do Defensor
     _goto_hub(loop, null_input)
-    target = HUB_CATEGORIES.index("roguelite")
+    target = loop.hub_categories().index("roguelite")
     while loop.hub_cursor != target:
         _press(loop, null_input, "menu_down")
     _press(loop, null_input, "confirm")  # HUB -> inicia a corrida direto, sem Carrossel/Pre-Voo

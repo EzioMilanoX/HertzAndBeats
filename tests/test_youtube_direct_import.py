@@ -164,7 +164,7 @@ def import_loop(tmp_path, null_input):
 
 def _goto_download_hub(loop, null_input) -> None:
     _goto_hub(loop, null_input)
-    target = HUB_CATEGORIES.index("download_music")
+    target = loop.hub_categories().index("download_music")
     while loop.hub_cursor != target:
         _press(loop, null_input, "menu_down")
     _press(loop, null_input, "confirm")  # HUB -> FLOW_DOWNLOAD_HUB
@@ -529,22 +529,7 @@ def test_clear_download_preview_also_clears_the_pasted_url():
 # -- Renderer: HUB Principal + botao "[ IMPORTAR MUSICA ]" -------------------
 
 
-def test_renderer_hub_categories_matches_the_game_loop_categories():
-    """Bug real ja corrigido uma vez: `hb_pygame_renderer._HUB_CATEGORIES`
-    e' um duplicado DELIBERADO de `HUB_CATEGORIES` (adapter nao importa o
-    game loop), e por isso pode DIVERGIR silenciosamente -- quando
-    "download_music" foi adicionado ao game loop sem atualizar essa
-    copia, a linha "[ IMPORTAR MUSICA ]" parou de ser desenhada (o loop
-    de `_draw_hub_overlay` so ia ate o indice 4), mesmo com o
-    cursor/confirmar funcionando normalmente (aquela logica le a tupla
-    REAL do game loop). Este teste tranca as 2 tuplas juntas pra essa
-    classe de bug nunca mais passar silenciosamente."""
-    from hertzbeats.adapters.hb_pygame_renderer import _HUB_CATEGORIES as renderer_hub_categories
-
-    assert renderer_hub_categories == HUB_CATEGORIES
-
-
-@pytest.mark.parametrize("cursor_index", range(6))
+@pytest.mark.parametrize("cursor_index", range(len(HUB_CATEGORIES)))
 def test_draw_hub_overlay_renders_every_category_without_crashing(cursor_index):
     stage = StageDef(
         stage_id="s", name="FASE", subtitle="", track_path="", beatmap_path="unused",
@@ -553,5 +538,5 @@ def test_draw_hub_overlay_renders_every_category_without_crashing(cursor_index):
     renderer = HBPygameRenderer()
     renderer.initialize(320, 240, "test")
     build_and_register_overlay_surfaces(renderer, (stage,))
-    renderer.set_overlay("hub", hub_cursor=cursor_index)
+    renderer.set_overlay("hub", hub_cursor=cursor_index, hub_categories=HUB_CATEGORIES)
     renderer._draw_overlay()  # nao deve levantar (nem em silencio pular uma categoria)

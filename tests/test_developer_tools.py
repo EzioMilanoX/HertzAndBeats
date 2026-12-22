@@ -10,7 +10,6 @@ from hertzbeats.bootstrap.hertz_game_loop import (
     FLOW_PREFLIGHT,
     FLOW_TITLE,
     FLOW_VAULT,
-    HUB_CATEGORIES,
 )
 from hertzbeats.player_progress import delete_progress
 
@@ -528,7 +527,7 @@ def test_wipe_save_in_vault_also_works(flow_game, null_input):
 
     _activate_dev_mode(loop, null_input)
     _goto_hub(loop, null_input)
-    target = HUB_CATEGORIES.index("vault")
+    target = loop.hub_categories().index("vault")
     while loop.hub_cursor != target:
         _press(loop, null_input, "menu_down")
     _press(loop, null_input, "confirm")

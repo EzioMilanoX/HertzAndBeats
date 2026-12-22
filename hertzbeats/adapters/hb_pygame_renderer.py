@@ -114,6 +114,21 @@ a cor/raio maximo do rastro mais recente, esmaecendo ate quase
 invisivel na posicao mais antiga."""
 
 _PHALANX_SHIELD_SEGMENTS = 16
+_AIM_CONE_SEGMENTS = 16
+_AIM_CONE_FILL_COLOR = (20, 16, 44)
+_AIM_CONE_EDGE_COLOR = (52, 44, 96)
+"""Mostrar o cone de mira: setor saindo do nucleo ate o anel de nascimento,
+largura = a tolerancia de mira da fase (`aim_tolerance_degrees`, 45 a 20
+graus pra cada lado). A Surface principal nao tem alfa: o "translucido" e'
+uma cor so' um pouco acima do fundo, desenhada ANTES dos aneis e das
+ameacas (mesmo truque do Ghost Trail/Sparks)."""
+_JAM_ARC_RADIUS_PX = 20
+_JAM_ARC_WIDTH_PX = 3
+_JAM_ARC_SEGMENTS = 20
+_JAM_ARC_COLOR = (255, 80, 96)
+"""Mostrar o emperramento: arco ao redor da mira que se fecha enquanto a
+arma esta emperrada (misfire do Defensor) -- cheio no misfire, some
+quando o gatilho volta."""
 _PHALANX_SHIELD_WIDTH_PX = 6
 _PHALANX_SHIELD_DEFAULT_COLOR = (200, 200, 255)
 """Modo Falange (Undyne, Defensor): quantos segmentos aproximam o arco
@@ -177,19 +192,6 @@ desenhados em TEMPO REAL (`pygame.draw.rect`), nunca pre-renderizados
 retangulo simples nao precisa de `font.render`, so o ROTULO de texto de
 cada linha e uma Surface pronta)."""
 
-_HUB_CATEGORIES = (
-    "campaign", "free_play", "vault", "calibration", "ironman", "roguelite", "download_music",
-)
-"""Duplicado de proposito de `hertz_game_loop.HUB_CATEGORIES` (mesmo
-criterio de `_GAME_MODE_ROW` acima -- adapter nao importa o game loop):
-ordem das 7 categorias grandes do HUB, indexada por `hub_cursor`. Bug
-real ja corrigido aqui uma vez: esta tupla ficou pra tras (faltando
-"download_music") quando `HUB_CATEGORIES` ganhou uma categoria nova --
-o cursor/confirmar SEMPRE funcionou (`_advance_hub` le a tupla REAL do
-game loop), mas a linha nova nunca era desenhada (o loop de
-`_draw_hub_overlay` parava antes), entao o jogador so conseguia
-chegar la as cegas. Mantenha as duas tuplas SEMPRE em sincronia."""
-
 _CAROUSEL_DOT_RADIUS = 4
 _CAROUSEL_DOT_GAP = 14
 _CAROUSEL_DOT_COLOR = (110, 100, 150)
@@ -214,7 +216,7 @@ _DEV_MODE_PANEL_MARGIN = 16
 _DEV_MODE_PANEL_LINE_GAP = 4
 """Developer Tools -- gate mestre dos cheats: `_DEV_MODE_SEQUENCE_LENGTH`
 duplica de proposito `len(HertzGameLoop._DEV_MODE_SEQUENCE)` (mesmo
-criterio de `_HUB_CATEGORIES` -- adapter nao importa o bootstrap).
+criterio de `_GAME_MODE_ROW` -- adapter nao importa o bootstrap).
 Bolinhas de progresso (canto inferior esquerdo, MESMO criterio
 procedural de `_CAROUSEL_DOT_RADIUS`, so' que alinhadas a ESQUERDA em
 vez de centradas) e badge "[ DEV ]" (canto superior direito) usam o
@@ -337,6 +339,7 @@ class HBPygameRenderer(PygameRenderer):
         self._overlay_practice_enabled: Optional[bool] = None
         self._overlay_rank: Optional[str] = None
         self._overlay_hub_cursor: int = 0
+        self._overlay_hub_categories: Tuple[str, ...] = ()
         self._overlay_carousel_category: Optional[str] = None
         self._overlay_carousel_stage_index: Optional[int] = None
         self._overlay_carousel_position: int = 0
@@ -367,6 +370,9 @@ class HBPygameRenderer(PygameRenderer):
         self._download_preview_uploader_surface: Optional[pygame.Surface] = None
         self._download_preview_thumbnail_surface: Optional[pygame.Surface] = None
         self._download_error_surface: Optional[pygame.Surface] = None
+        self._latency_suggestion_surface: Optional[pygame.Surface] = None
+        """A partida sugere a latencia: a pergunta da tela de resultados,
+        renderizada 1x por `set_latency_suggestion` (nunca por frame)."""
         self._download_pasted_url_surface: Optional[pygame.Surface] = None
         self._notice_key: Optional[str] = None
         self._bot_mode_active: bool = False
@@ -387,6 +393,12 @@ class HBPygameRenderer(PygameRenderer):
         self._phalanx_active: bool = False
         self._phalanx_aim_angle_rad: float = 0.0
         self._phalanx_shield_arc_half_rad: float = 0.0
+        self._aim_cone_active: bool = False
+        self._aim_cone_angle_rad: float = 0.0
+        self._aim_cone_half_rad: float = 0.0
+        self._jam_fraction: float = 0.0
+        self._jam_cursor_x: float = 0.0
+        self._jam_cursor_y: float = 0.0
         """Modo Falange (Undyne, Defensor): sincronizados TODO frame por
         `HertzGameLoop._sync_phalanx_mode` -- consumidos em `begin_frame`
         (arco do escudo, mesmo playfield "radial" do anel de julgamento)
@@ -450,6 +462,7 @@ class HBPygameRenderer(PygameRenderer):
         practice_enabled: Optional[bool] = None,
         rank: Optional[str] = None,
         hub_cursor: int = 0,
+        hub_categories: Tuple[str, ...] = (),
         carousel_category: Optional[str] = None,
         carousel_stage_index: Optional[int] = None,
         carousel_position: int = 0,
@@ -475,7 +488,10 @@ class HBPygameRenderer(PygameRenderer):
         "results", "download_hub"). `modifier_panel`/`practice_enabled`
         (Pre-Voo, so musicas do jogador -- `None` em fase curada) sao o
         MESMO painel de checkboxes de sempre. `rank` (Meta-Jogo, so em
-        "results"). `hub_cursor` (indice em `HUB_CATEGORIES`).
+        "results"). `hub_categories`: as categorias VISIVEIS do HUB, prontas
+        (`HertzGameLoop.hub_categories()` -- o adapter nao guarda uma copia
+        da lista, que ja ficou para tras uma vez); `hub_cursor` e' um indice
+        nela.
         `carousel_*` (Meta-Jogo -- Carrossel): SO a entrada em FOCO
         (posicao/contagem/indice original/trancada/progresso salvo),
         nunca a lista inteira -- o Carrossel mostra uma musica de cada
@@ -509,6 +525,7 @@ class HBPygameRenderer(PygameRenderer):
         self._overlay_practice_enabled = practice_enabled
         self._overlay_rank = rank
         self._overlay_hub_cursor = int(hub_cursor)
+        self._overlay_hub_categories = hub_categories
         self._overlay_carousel_category = carousel_category
         self._overlay_carousel_stage_index = carousel_stage_index
         self._overlay_carousel_position = int(carousel_position)
@@ -558,6 +575,54 @@ class HBPygameRenderer(PygameRenderer):
         self._phalanx_active = bool(active)
         self._phalanx_aim_angle_rad = float(aim_angle_rad)
         self._phalanx_shield_arc_half_rad = float(shield_arc_half_rad)
+
+    def set_aim_cone(
+        self, active: bool, aim_angle_rad: float, half_angle_rad: float,
+        jam_fraction: float, cursor_x: float, cursor_y: float,
+    ) -> None:
+        """Mostrar o cone e o emperramento (Defensor): sincronizado TODO
+        frame por `HertzGameLoop._sync_aim_cone`, so' floats -- desenhado
+        em `begin_frame` (`_draw_aim_cone`/`_draw_jam_arc`). `jam_fraction`
+        e' o que FALTA do emperramento (1 = acabou de emperrar, 0 = livre)."""
+        self._aim_cone_active = bool(active)
+        self._aim_cone_angle_rad = float(aim_angle_rad)
+        self._aim_cone_half_rad = float(half_angle_rad)
+        self._jam_fraction = float(jam_fraction)
+        self._jam_cursor_x = float(cursor_x)
+        self._jam_cursor_y = float(cursor_y)
+
+    def _draw_aim_cone(self, center: Tuple[int, int], radius: float) -> None:
+        """Setor da tolerancia de mira, do nucleo ate `radius`. Mesma
+        convencao de angulo `x=cx+r*cos(a), y=cy+r*sin(a)` de
+        `_draw_phalanx_shield` (nunca `pygame.draw.arc`)."""
+        if not self._aim_cone_active or self._aim_cone_half_rad <= 0.0:
+            return
+        center_x, center_y = center
+        start = self._aim_cone_angle_rad - self._aim_cone_half_rad
+        span = 2.0 * self._aim_cone_half_rad
+        points = [center]
+        for i in range(_AIM_CONE_SEGMENTS + 1):
+            angle = start + span * (i / _AIM_CONE_SEGMENTS)
+            points.append((center_x + radius * math.cos(angle), center_y + radius * math.sin(angle)))
+        pygame.draw.polygon(self._surface, _AIM_CONE_FILL_COLOR, points)
+        pygame.draw.lines(self._surface, _AIM_CONE_EDGE_COLOR, True, points, 1)
+
+    def _draw_jam_arc(self) -> None:
+        """Arco de recarga ao redor da mira enquanto a arma esta emperrada:
+        comeca fechado (360 graus) e se abre ate sumir."""
+        fraction = self._jam_fraction
+        if not self._aim_cone_active or fraction <= 0.0:
+            return
+        span = math.tau * min(fraction, 1.0)
+        start = -math.pi / 2.0
+        points = []
+        for i in range(_JAM_ARC_SEGMENTS + 1):
+            angle = start + span * (i / _JAM_ARC_SEGMENTS)
+            points.append((
+                self._jam_cursor_x + _JAM_ARC_RADIUS_PX * math.cos(angle),
+                self._jam_cursor_y + _JAM_ARC_RADIUS_PX * math.sin(angle),
+            ))
+        pygame.draw.lines(self._surface, _JAM_ARC_COLOR, False, points, _JAM_ARC_WIDTH_PX)
 
     def set_flow_mode(self, active: bool) -> None:
         """Flow State (Arcade 4K): escurece o fundo da arena enquanto o
@@ -932,10 +997,12 @@ class HBPygameRenderer(PygameRenderer):
         if kind == "radial":
             center = (int(params["center_x"]), int(params["center_y"]))
             judgment_radius = float(params["judgment_radius"]) * (1.0 + _HEARTBEAT_RING_ZOOM * pulse)
+            self._draw_aim_cone(center, float(params["spawn_radius"]))
             pygame.draw.circle(self._surface, self._tinted_ring_color((36, 28, 70)), center, int(params["spawn_radius"]), 1)
             pygame.draw.circle(self._surface, self._tinted_ring_color((90, 70, 160)), center, int(judgment_radius), 2)
             self._draw_ghost_trail()
             self._draw_phalanx_shield(center, judgment_radius)
+            self._draw_jam_arc()
         if kind == "lanes":
             height = int(params["height"])
             judgment_y = int(params["judgment_y"])
@@ -1448,6 +1515,9 @@ class HBPygameRenderer(PygameRenderer):
             if self._overlay_rank is not None:
                 y += self._blit_centered(f"rank_{self._overlay_rank}", center_x, y) + 10
             y += self._draw_hit_error_histogram(center_x, y + 8)
+            suggestion = self._latency_suggestion_surface
+            if suggestion is not None:
+                self._surface.blit(suggestion, (center_x - suggestion.get_width() // 2, y + 24))
             self._blit_centered("hint_results", center_x, self._height - 110)
         elif self._overlay_mode == "roguelite_map":
             self._draw_roguelite_map_overlay(center_x)
@@ -1692,6 +1762,19 @@ class HBPygameRenderer(PygameRenderer):
             display_message, True, _DOWNLOAD_ERROR_COLOR
         ).convert_alpha()
 
+    def set_latency_suggestion(self, delta_ms: Optional[int]) -> None:
+        """A partida sugere a latencia: `delta_ms` e' o ajuste proposto
+        (positivo = mais latencia), `None` apaga a pergunta. Texto
+        DINAMICO, renderizado UMA vez aqui, na transicao pros resultados."""
+        if delta_ms is None:
+            self._latency_suggestion_surface = None
+            return
+        if not pygame.font.get_init():
+            pygame.font.init()
+        font = pygame.font.Font(None, _DOWNLOAD_LABEL_FONT_SIZE)
+        text = f"Voce errou sempre {'atrasado' if delta_ms > 0 else 'adiantado'}: L ajusta a latencia em {delta_ms:+d} ms"
+        self._latency_suggestion_surface = font.render(text, True, _CAROUSEL_DOT_FOCUSED_COLOR).convert_alpha()
+
     def clear_download_preview(self) -> None:
         """Reseta a Previa/erro/link renderizados -- chamado ao
         entrar/sair de `FLOW_DOWNLOAD_HUB` ou cancelar, pra nunca mostrar
@@ -1788,14 +1871,14 @@ class HBPygameRenderer(PygameRenderer):
             press_space.set_alpha(255)
 
     def _draw_hub_overlay(self, center_x: int) -> None:
-        """HUB Principal: as 7 categorias grandes (`_HUB_CATEGORIES`),
+        """HUB Principal: as categorias visiveis (`hub_categories`),
         a em foco (`hub_cursor`) destacada pela MESMA variante "_sel"
         (setas + dourado) das linhas de fase do antigo menu unico --
         cada categoria nova (ex.: "roguelite") e' so mais uma linha
         igual as outras, sem moldura/decoracao extra."""
         y = int(self._height * 0.22)
         y += self._blit_centered("title", center_x, y) + 70
-        for i, category in enumerate(_HUB_CATEGORIES):
+        for i, category in enumerate(self._overlay_hub_categories):
             key = f"hub_category_{category}_sel" if i == self._overlay_hub_cursor else f"hub_category_{category}"
             y += self._blit_centered(key, center_x, y) + 26
         self._blit_centered("hint_hub", center_x, self._height - 54)

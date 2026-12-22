@@ -262,6 +262,28 @@ class _ModeContext:
                 setattr(self, name, kwargs[name])
 
 
+SESSION_LOG_APP_NAME = "HertzAndBeats"
+SESSION_LOG_FILE = "sessao.jsonl"
+"""Erro por Secao gravado: o registro de sessao fica na pasta de save do
+usuario (`%APPDATA%/HertzAndBeats/sessao.jsonl` no Windows), nunca no
+repositorio nem ao lado do executavel."""
+
+
+def _open_session_log():
+    """O `SessionLog` da engine (JSON Lines, nunca derruba o jogo), com a
+    versao do jogo na primeira linha."""
+    from importlib.metadata import PackageNotFoundError, version
+
+    from ouroboros.bootstrap.save_file import default_save_path
+    from ouroboros.bootstrap.session_log import SessionLog
+
+    try:
+        game_version = version("hertz-and-beats")
+    except PackageNotFoundError:
+        game_version = ""
+    return SessionLog(default_save_path(SESSION_LOG_APP_NAME, SESSION_LOG_FILE), game_version=game_version)
+
+
 def _read_beatmap_bpm(beatmap_path: str, default_bpm: float = 120.0) -> float:
     """Heartbeat (Juice Visual): le SO o campo `bpm` (raiz obrigatoria do
     schema, ver `BeatmapLoader`/`REQUIRED_ROOT_FIELDS`) do proprio
@@ -1582,6 +1604,7 @@ class RhythmCompositionRoot:
             title_track_path=title_track_path,
             calibration_track_path=calibration_track_path,
             palette_id=palette_id if palette_id in PALETTE_CATALOG else DEFAULT_PALETTE_ID,
+            session_log=_open_session_log(),
         )
 
         # Texturas de HUD, overlays e textos de tutorial pre-renderizados

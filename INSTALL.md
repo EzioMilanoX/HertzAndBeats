@@ -42,13 +42,15 @@ acima. Rode de novo sempre que o código do jogo **ou** da engine mudar.
 
 ### O que o script faz
 
-1. `tools\build_engine_wheel.ps1` — constrói um `.whl` de verdade da
-   OuroborosEngine a partir de `../OuroborosEngine`, em `wheels/`.
-2. Recria `.build_venv\` do zero (venv de build descartável, separada da
+1. Recria `.build_venv\` do zero (venv de build descartável, separada da
    venv de desenvolvimento com a engine em modo editável).
-3. `pip install -r requirements-frozen.txt` — `numpy`, `pygame-ce`, `pyinstaller`.
-4. Instala o `.whl` da engine com `--no-deps` (ver achado abaixo).
-5. `pyinstaller hertz_build.spec --clean` — gera o executável em `dist/`.
+2. `pip install -r requirements-frozen.txt` — `numpy`, `pygame-ce`, `pyinstaller`.
+3. Instala a engine pela tag fixada em `requirements-engine.txt` (do GitHub, a mesma
+   linha do `pyproject.toml`), com `--no-deps` (ver `requirements-frozen.txt`).
+4. `pyinstaller hertz_build.spec --clean` — gera o executável em `dist/`.
+
+O build não lê mais a pasta `../OuroborosEngine`: ele usa a engine da tag, a mesma que o
+jogo declara. Mudança na engine só entra no executável depois de uma tag nova.
 
 ### 3 achados reais ao gerar o primeiro build de verdade
 

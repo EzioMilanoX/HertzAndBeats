@@ -7,16 +7,16 @@ from hertzbeats.bootstrap.hertz_game_loop import (
     FLOW_PAUSED,
     FLOW_PLAYING,
     FLOW_RESULTS,
-    HUB_CATEGORIES,
 )
 from hertzbeats.stages import StageDef
 
-from tests.test_match_flow import DT, _basic, _goto_hub, _press, flow_game  # noqa: F401
+from tests.test_match_flow import DT, _basic, _clear_defender, _goto_hub, _press, flow_game  # noqa: F401
 
 
 def _goto_ironman(loop, null_input) -> None:
+    _clear_defender(loop)  # Menu que cresce: Ironman so' aparece depois do Defensor
     _goto_hub(loop, null_input)
-    target = HUB_CATEGORIES.index("ironman")
+    target = loop.hub_categories().index("ironman")
     while loop.hub_cursor != target:
         _press(loop, null_input, "menu_down")
     _press(loop, null_input, "confirm")  # HUB -> inicia o gauntlet direto, sem Carrossel/Pre-Voo

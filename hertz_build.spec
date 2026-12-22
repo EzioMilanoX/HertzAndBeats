@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""
+r"""
 hertz_build.spec -- empacotamento standalone do Hertz & Beats via PyInstaller.
 
 FLUXO COMPLETO, um unico comando (venv de build LIMPA -- nunca a venv de
@@ -9,12 +9,12 @@ desenvolvimento com a engine em modo editavel):
 
 (o que esse script faz passo a passo, se preferir rodar na mao ou algo
 falhar no meio -- ver `requirements-frozen.txt` pro motivo do
-`--no-deps` no passo 4):
-    1. tools\build_engine_wheel.ps1        -> wheels\ouroboros_engine-*.whl
-    2. python -m venv .build_venv
-    3. .build_venv\Scripts\pip install -r requirements-frozen.txt
-    4. .build_venv\Scripts\pip install --no-deps wheels\ouroboros_engine-*.whl
-    5. .build_venv\Scripts\pyinstaller hertz_build.spec --clean
+`--no-deps` no passo 3):
+    1. python -m venv .build_venv
+    2. .build_venv\Scripts\pip install -r requirements-frozen.txt
+    3. .build_venv\Scripts\pip install --no-deps -r requirements-engine.txt   (a engine pela tag)
+    4. .build_venv\Scripts\pyinstaller hertz_build.spec --clean
+    5. dist\HertzAndBeats\HertzAndBeats.exe --conferir-pacote   (codigo 0 = pacote completo)
 
 Gera `dist/HertzAndBeats/` (modo --onedir, NAO --onefile de proposito --
 ver nota abaixo) com `HertzAndBeats.exe`/`HertzAndBeats` + tudo que ele
@@ -39,45 +39,71 @@ Titulo/Loading), nunca em `ISystem.update()` -- este `.spec` so'
 precisa GARANTIR que os arquivos certos existam ao lado do executavel
 gerado, a logica de runtime ja esta pronta no codigo.
 """
+import json
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files
+
+from ouroboros.bootstrap.bundle_check import BUNDLE_MANIFEST, bundle_datas, write_bundle_manifest
 
 block_cipher = None
 
 # `SPECPATH` e' injetado pelo PyInstaller no namespace de execucao do
 # .spec (caminho absoluto da PASTA deste arquivo) -- nunca `__file__`
-# (um .spec nao e' importado como modulo comum).
+# (um .spec nao e' importado como modulo comum). `workpath` tambem (a
+# pasta de trabalho do build, `--workpath`): o manifesto mora la'.
 PROJECT_ROOT = Path(SPECPATH)
+
+
+def curated_beatmaps(project_root):
+    """Os beatmaps curados que o executavel TEM de levar: todo
+    `beatmap_path` do `stages.json`, sem repetir, na ordem das fases.
+
+    Lidos do `stages.json` em vez de listados a mao: a v0.1.0 saiu sem 4
+    dos 8 (as 3 trilhas originais e o banco de provas) porque a lista do
+    `.spec` ficou para tras quando as fases novas entraram. Caminho exato
+    (nao glob) no `PACOTE`: um beatmap que nao existe no disco derruba o
+    BUILD (`bundle_files` levanta `FileNotFoundError`). So' caminhos sob
+    `data/beatmaps/` e fora de `data/beatmaps/user/` (as musicas
+    importadas NESTA maquina nunca entram no pacote)."""
+    stages = json.loads((project_root / "data" / "stages" / "stages.json").read_text(encoding="utf-8"))
+    paths = []
+    for stage in stages["stages"]:
+        rel = stage["beatmap_path"].replace("\\", "/")
+        if rel in paths:
+            continue
+        if not rel.startswith("data/beatmaps/") or rel.startswith("data/beatmaps/user/"):
+            raise SystemExit(f"hertz_build.spec: beatmap fora de data/beatmaps/ curado: {rel}")
+        paths.append(rel)
+    return paths
+
+
+# O que o jogo le em tempo de execucao, relativo a raiz -- a MESMA lista
+# vira os `datas` (`bundle_datas`) e o `bundle_manifest.json` que o
+# executavel confere com `--conferir-pacote` (`ouroboros.bootstrap.
+# bundle_check`, chamado no comeco de `hertzbeats.__main__.main`).
+# SEM `bin/`: o ffmpeg de la' so' servia a Importacao Direta do YouTube,
+# que a versao publica nao tem (`hertzbeats.build_flags`) -- e embutir um
+# ffmpeg posto ali na maquina de build redistribuiria um binario LGPL/GPL.
+# De `data/config/` SO' o JSON curado -- NUNCA a pasta inteira, que tambem
+# tem `user_settings.json`/`player_progress.json`/`player_lifetime_stats.json`
+# (save/config LOCAL desta maquina de build: embutir vazaria o progresso
+# do DESENVOLVEDOR pro jogador). E os beatmaps um por um, nunca
+# `data/beatmaps/` inteira (tem `data/beatmaps/user/`).
+PACOTE = [
+    "assets/**/*",
+    "data/stages/stages.json",
+    "data/input_bindings/default_keyboard.json",
+    "data/config/hertz_beats.config.json",
+] + curated_beatmaps(PROJECT_ROOT)
+
+manifesto = write_bundle_manifest(PROJECT_ROOT, PACOTE, Path(workpath) / BUNDLE_MANIFEST)
 
 a = Analysis(
     ["hertzbeats/__main__.py"],
     pathex=[str(PROJECT_ROOT)],  # garante que `utils.path_resolver`/`hertzbeats` sejam encontrados na analise
     binaries=[],
-    datas=[
-        # assets/, bin/ (pasta inteira cada -- o PyInstaller copia
-        # recursivamente quando a origem e' um diretorio; bin/ so' tem
-        # LEIA-ME.txt hoje, sem ffmpeg real, ver bin/LEIA-ME.txt) e o
-        # stages.json isolado.
-        (str(PROJECT_ROOT / "assets"), "assets"),
-        (str(PROJECT_ROOT / "bin"), "bin"),
-        (str(PROJECT_ROOT / "data" / "stages" / "stages.json"), "data/stages"),
-        (str(PROJECT_ROOT / "data" / "input_bindings" / "default_keyboard.json"), "data/input_bindings"),
-        # SO' o JSON curado -- NUNCA a pasta `data/config/` inteira, que
-        # tambem tem `user_settings.json`/`player_progress.json`/
-        # `player_lifetime_stats.json` (save/config LOCAL desta maquina
-        # de build, gitignored -- embutir eles vazaria o progresso do
-        # DESENVOLVEDOR pro jogador, alem de nunca ser regravado depois).
-        (str(PROJECT_ROOT / "data" / "config" / "hertz_beats.config.json"), "data/config"),
-        # SO' as 4 fases curadas, uma por uma -- NUNCA `data/beatmaps/`
-        # inteira, que tambem contem `data/beatmaps/user/` (beatmaps das
-        # musicas importadas NESTA maquina, gravavel/pessoal, ver
-        # get_writable_data_path).
-        (str(PROJECT_ROOT / "data" / "beatmaps" / "stage1_pulso_leve.beatmap.json"), "data/beatmaps"),
-        (str(PROJECT_ROOT / "data" / "beatmaps" / "stage2_batida_franca.beatmap.json"), "data/beatmaps"),
-        (str(PROJECT_ROOT / "data" / "beatmaps" / "stage3_sobrecarga.beatmap.json"), "data/beatmaps"),
-        (str(PROJECT_ROOT / "data" / "beatmaps" / "tutorial.beatmap.json"), "data/beatmaps"),
-    ],
+    datas=bundle_datas(PROJECT_ROOT, PACOTE) + [(str(manifesto), ".")],
     hiddenimports=[
         # pygame-ce/numpy tem hooks proprios que o PyInstaller ja
         # descobre sozinho na maioria dos casos. Se o .exe gerado
@@ -99,11 +125,18 @@ a = Analysis(
         "notebook",
         "pandas",
         "PyQt5",
-        # NAO EXCLUA "tkinter": `youtube_import.read_system_clipboard`
-        # usa `import tkinter` DE VERDADE pra ler o clipboard no Ctrl+V
-        # da Importacao Direta -- excluir quebraria essa feature em
-        # silencio (ImportError so' na hora de colar uma URL, nao no
-        # build). Unico ajuste real sobre a lista pedida no briefing.
+        # So' a analise offline de ritmo (librosa) usa -- o jogo nunca.
+        "librosa",
+        "numba",
+        "scipy",
+        "sklearn",
+        # Versao publica sem a Importacao Direta do YouTube
+        # (`hertzbeats.build_flags.is_public_build`: o executavel e'
+        # sempre publico). `yt_dlp` so' por garantia (o jogo o chama como
+        # subprocess, nunca importa); `tkinter` so' servia pra ler o
+        # clipboard no Ctrl+V dessa tela (`youtube_import.read_system_clipboard`).
+        "yt_dlp",
+        "tkinter",
     ],
     noarchive=False,
     cipher=block_cipher,

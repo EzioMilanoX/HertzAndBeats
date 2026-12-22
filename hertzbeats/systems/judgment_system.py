@@ -1275,7 +1275,7 @@ class JudgmentSystem(ISystem):
         # na convencao "atual - esperado" (negativo=cedo, positivo=tarde)
         # -- `deltas` guarda o INVERSO (`target_hit_time_sec - agora`,
         # ver `update()`), entao negativa aqui antes de gravar.
-        state.record_hit_delta(-float(deltas[best_row]))
+        state.record_hit_delta(-float(deltas[best_row]), float(threat_view["target_hit_time_sec"][best_row]))
 
         # Gun Sync + Combo Pitch Shift: o canhao do tiro certeiro E
         # percussao da trilha -- a variante tocada sobe de semitom a cada

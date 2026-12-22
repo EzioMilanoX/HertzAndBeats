@@ -3,20 +3,16 @@
 # costume, que instala a engine em modo editavel).
 #
 # NAO lista `ouroboros-engine` aqui de proposito -- ela e' instalada
-# separadamente com `--no-deps` por `tools/build_exe.ps1` (rode esse
-# script em vez de `pip install -r` direto neste arquivo). Motivo (mesmo
-# achado documentado no ImpureBloodline, a OuroborosEngine e' o MESMO
-# repositorio compartilhado pelos dois jogos): o `pyproject.toml` da
-# OuroborosEngine declara `pygame>=2.5` (o pacote ORIGINAL do PyPI) como
-# dependencia, mas o codigo de verdade da engine roda sobre `pygame-ce`
-# (o fork usado abaixo) -- os dois nomes de pacote sao DIFERENTES pro
-# pip, entao um `pip install` normal do wheel da engine tenta baixar/
-# compilar o "pygame" de verdade, que ainda nao tem wheel pronto pro
-# Python desta maquina e falha tentando rodar `pacman` (um helper de
-# build do pygame que so existe no Linux). Instalar a engine com
-# `--no-deps` e listar aqui, a mao, o que ela REALMENTE precisa (numpy +
-# pygame-ce) evita isso por completo, sem precisar tocar no repositorio
-# da engine.
+# separadamente, pela tag de `requirements-engine.txt`, com `--no-deps` por
+# `tools/build_exe.ps1` (rode esse script em vez de `pip install -r` direto
+# neste arquivo). Motivo: o executavel nao leva a `librosa` (extra `[ritmo]`
+# da engine desde a v0.6.0), que puxaria scipy/numba/llvmlite; o jogo so a usa
+# para analisar musica importada, e sem ela as musicas ja analisadas continuam
+# jogaveis (ver `music_library.py`). O `requirements-engine.txt` fixa a engine
+# sem o extra, e o `--no-deps` deixa esta lista decidir as versoes de numpy e
+# pygame-ce do executavel.
+# (Historico: a engine ja declarou `pygame` -- o pacote original, que
+# quebrava o install -- em vez de `pygame-ce`; isso foi corrigido nela.)
 numpy>=1.26
 pygame-ce>=2.5
 
