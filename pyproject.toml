@@ -7,7 +7,7 @@ dependencies = [
     "numpy>=1.26",
     "pygame-ce>=2.5",
     # [ritmo]: a librosa da analise de audio offline (o gerador de beatmap)
-    "ouroboros-engine[ritmo] @ git+https://github.com/EzioMilanoX/OuroborosEngine.git@v0.6.1",
+    "ouroboros-engine[ritmo] @ git+https://github.com/EzioMilanoX/OuroborosEngine.git@v0.7.0",
 ]
 
 [project.optional-dependencies]
